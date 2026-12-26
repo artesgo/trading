@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sma, rsi, macd, bollinger, valueSignals, backtest, recentSignal, resample, prevOvervalued, roc, maCrosses, obv, volSpikes, volBreakouts, adx, upStreaks, hhHl } from '../src/lib/indicators.js';
+import { sma, rsi, macd, bollinger, valueSignals, backtest, recentSignal, resample, prevOvervalued, roc, maCrosses, obv, volSpikes, volBreakouts, adx, upStreaks, hhHl, heikinAshi, renko } from '../src/lib/indicators.js';
 
 const up = Array.from({ length: 60 }, (_, i) => 100 + i);
 
@@ -205,6 +205,49 @@ test('hhHl flags rising swing structure over two 20-bar windows', () => {
   const flatH = Array.from({ length: 60 }, () => 10);
   const flatL = Array.from({ length: 60 }, () => 9);
   assert.ok(hhHl(flatH, flatL, n).every((v) => !v));
+});
+
+test('heikinAshi smooths bars from the source OHLC', () => {
+  const candles = [{ t: 0, o: 10, h: 12, l: 8, c: 11 }];
+  // first bar: open = mean of source open/close, close = mean of OHLC
+  const ha = heikinAshi(candles);
+  assert.deepEqual({ o: ha[0].o, c: ha[0].c }, { o: 10.5, c: 10.25 });
+  // high/low still cover the real wicks
+  assert.equal(ha[0].h, 12);
+  assert.equal(ha[0].l, 8);
+  // second bar: open = mean of the previous HA open/close, close = mean of OHLC
+  const ha2 = heikinAshi([...candles, { t: 1, o: 11, h: 14, l: 10, c: 13 }]);
+  assert.equal(ha2[1].o, (10.5 + 10.25) / 2);
+  assert.equal(ha2[1].c, (11 + 14 + 10 + 13) / 4);
+  // a rising HA run keeps o == l or flat bodies: an up bar's open never exceeds its close
+  assert.ok(ha2[1].c > ha2[1].o);
+});
+
+test('renko bricks span a fixed box and skip noise', () => {
+  const day = (d) => d * 86400;
+  // closes [100, 99.5, 102, 98.5]: mean 100 -> box = 1.0, base level = 100
+  const candles = [
+    { t: day(1), o: 100, h: 100, l: 100, c: 100 },
+    { t: day(2), o: 100, h: 101, l: 99, c: 99.5 }, // inside the box: no brick
+    { t: day(3), o: 100, h: 102, l: 100, c: 102 }, // two up bricks: 100->101->102
+    { t: day(4), o: 102, h: 102, l: 98, c: 98.5 }, // three down bricks: 102->101->100->99
+  ];
+  const bricks = renko(candles, 0.01);
+  assert.equal(bricks.length, 5);
+  // up bricks: open at the bottom, close at the top, one box tall
+  const up = bricks[0];
+  assert.equal(up.o, 100);
+  assert.equal(up.c, 101);
+  assert.equal(up.h - up.l, 1);
+  assert.equal(up.t, day(3));
+  // the reversal bricks fall back down from the 102 top
+  const down = bricks.at(-1);
+  assert.equal(down.o, 100);
+  assert.equal(down.c, 99);
+  assert.equal(down.t, day(4));
+  // degenerate prices produce nothing
+  assert.deepEqual(renko([{ t: 0, o: 0, h: 0, l: 0, c: 0 }], 0.01), []);
+  assert.deepEqual(renko([], 0.01), []);
 });
 
 test('backtest measures forward returns and direction wins', () => {

@@ -1,5 +1,5 @@
 <script>
-  import { adx, backtest, bollinger, hhHl, macd, maCrosses, prevOvervalued, resample, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
+  import { adx, backtest, bollinger, heikinAshi, hhHl, macd, maCrosses, prevOvervalued, resample, renko, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
   import { tradeMarks, tradePairs } from './portfolio.js';
   import { keyTarget, panWindow, zoomWindow } from './zoom.js';
 
@@ -11,6 +11,12 @@
   let cut = $state(null);
   let shown = $derived(cut == null ? candles : candles.slice(0, cut + 1));
 
+  // Bar type: standard candles, Heikin Ashi smoothing, or Renko bricks. Renko's
+  // box is a fixed 1% of the mean close.
+  // shortcut: fixed-percent box, not volatility-adaptive; ATR sizing if bricks misfit.
+  let barType = $state('candles');
+  let src = $derived(barType === 'heikin' ? heikinAshi(shown) : barType === 'renko' ? renko(shown) : shown);
+
   const W = 1000;
   const H_PRICE = 340;
   const H_RSI = 110;
@@ -20,7 +26,7 @@
   const UP = '#26a26a';
   const DOWN = '#e04545';
 
-  let closes = $derived(shown.map((c) => c.c));
+  let closes = $derived(src.map((c) => c.c));
   let s50 = $derived(sma(closes, 50));
   let s200 = $derived(sma(closes, 200));
   let rsiV = $derived(rsi(closes));
@@ -37,19 +43,19 @@
   // Trend quality (🕶️ in the tooltip): ADX strength, up-bar streak, HH/HL structure.
   const TREND_COLOR = '#56b6c2';
   const STREAK_UNIT = { daily: 'day', weekly: 'week', monthly: 'month', hourly: 'hour', '4h': '4h' };
-  let adxV = $derived(adx(shown.map((c) => c.h), shown.map((c) => c.l), closes));
+  let adxV = $derived(adx(src.map((c) => c.h), src.map((c) => c.l), closes));
   let streak = $derived(upStreaks(closes));
-  let hhHlV = $derived(hhHl(shown.map((c) => c.h), shown.map((c) => c.l)));
+  let hhHlV = $derived(hhHl(src.map((c) => c.h), src.map((c) => c.l)));
   // Intraday timeframes need a real stretch from the anchor MA before the
   // confluence fires, or every minor dip/rally flags a marker. Fraction of price.
   const SIG_GAP = { daily: 0, hourly: 0.01, '4h': 0.01, weekly: 0, monthly: 0 };
   let sig = $derived(valueSignals(closes, s50, s200, rsiV, mHist, SIG_GAP[tf]));
   let cross = $derived(maCrosses(s50, s200));
   let crossMarks = $derived(cross.flatMap((s, i) => (s === 0 ? [] : [{ i, s }])));
-  let vols = $derived(shown.map((c) => c.v ?? null));
+  let vols = $derived(src.map((c) => c.v ?? null));
   let spikes = $derived(volSpikes(closes, vols));
   let spikeMarks = $derived(spikes.flatMap((s, i) => (s ? [i] : [])));
-  let breakouts = $derived(volBreakouts(closes, shown.map((c) => c.h), vols));
+  let breakouts = $derived(volBreakouts(closes, src.map((c) => c.h), vols));
   let breakoutMarks = $derived(breakouts.flatMap((s, i) => (s ? [i] : [])));
   let avgVol = $derived(sma(vols.map((v) => v ?? 0), 20));
   let prevOver = $derived(prevOvervalued(sig));
@@ -84,7 +90,7 @@
     return [lo, hi];
   }
 
-  let n = $derived(shown.length);
+  let n = $derived(src.length);
 
   // Horizontal zoom: the visible window in bar indices. `view` eases toward
   // `target` each animation frame; a stale window (first paint, after a
@@ -170,6 +176,7 @@
   let anchor = $state(null);
   $effect(() => {
     candles;
+    barType; // switching bar type re-indexes the bars: drop anchor and cut
     anchor = null;
     cut = null; // a new candle set (load / timeframe switch) ends time travel too
   });
@@ -271,8 +278,8 @@
   }
 
   let priceExt = $derived(extent(
-    shown.map((c) => c.l),
-    shown.map((c) => c.h),
+    src.map((c) => c.l),
+    src.map((c) => c.h),
     bb.upper,
     bb.lower,
   ));
@@ -290,8 +297,8 @@
   // bucket closes on so they track zoom/pan like the daily RSI does.
   const WEEK_RSI = '#56b6c2';
   const MONTH_RSI = '#d19a66';
-  let wBars = $derived(tf === 'daily' ? resample(shown, 'weekly') : []);
-  let mBars = $derived(tf === 'daily' ? resample(shown, 'monthly') : []);
+  let wBars = $derived(tf === 'daily' ? resample(src, 'weekly') : []);
+  let mBars = $derived(tf === 'daily' ? resample(src, 'monthly') : []);
   let wRsi = $derived(rsi(wBars.map((c) => c.c)));
   let mRsi = $derived(rsi(mBars.map((c) => c.c)));
 
@@ -320,8 +327,8 @@
     return [...fwd, ...back].join(' ');
   }
 
-  let bars = $derived(shown.map((c) => ({ ...c, up: c.c >= c.o })));
-  let dates = $derived(shown.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
+  let bars = $derived(src.map((c) => ({ ...c, up: c.c >= c.o })));
+  let dates = $derived(src.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
   // The bar the swipe handle sits on: the cut, or the latest bar when nothing is hidden.
   let cutLine = $derived(cut == null ? n - 1 : cut);
 
@@ -383,6 +390,11 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="chart">
+  <div class="bargrp" role="group" aria-label="Bar type">
+    {#each [['candles', 'Candles'], ['heikin', 'Heikin Ashi'], ['renko', 'Renko']] as [type, label]}
+      <button class={`tf${barType === type ? ' on' : ''}`} onclick={() => (barType = type)}>{label}</button>
+    {/each}
+  </div>
   <svg viewBox="0 0 {W} {H_PRICE}">
     {#if hover}
       <rect x={x(hover.i) - step / 2} y="0" width={step} height={H_PRICE} fill="#9aa4b5" opacity="0.1" />
@@ -619,6 +631,28 @@
 <style>
   .chart {
     position: relative;
+  }
+  /* bar-type toggle, matching the timeframe buttons in App.svelte */
+  .bargrp {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .bargrp button {
+    background: #1b1f27;
+    border: 1px solid #3a4150;
+    color: #9aa4b5;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .bargrp button:hover {
+    background: #242a35;
+  }
+  .bargrp button.on {
+    background: #2c5cff;
+    border-color: #2c5cff;
+    color: #fff;
   }
   .chart svg {
     width: 100%;

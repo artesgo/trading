@@ -257,6 +257,47 @@ export function resample(candles, freq) {
   return out;
 }
 
+// Heikin Ashi: smoothed bars — close is the mean of the source OHLC, open is
+// the mean of the previous HA open/close; high/low still cover the real wicks.
+export function heikinAshi(candles) {
+  const out = [];
+  let prevO = null;
+  let prevC = null;
+  for (const c of candles) {
+    const close = (c.o + c.h + c.l + c.c) / 4;
+    const open = prevO === null ? (c.o + c.c) / 2 : (prevO + prevC) / 2;
+    out.push({ t: c.t, v: c.v ?? 0, o: open, c: close, h: Math.max(c.h, open, close), l: Math.min(c.l, open, close) });
+    prevO = open;
+    prevC = close;
+  }
+  return out;
+}
+
+// Renko bricks on a fixed box: box = pct * mean close. Each brick spans exactly
+// one box; a brick carries the time of the source bar that completed it and the
+// volume of every source bar folded into it. Up bricks open at the bottom,
+// down bricks at the top. Bars inside a box produce no brick.
+export function renko(candles, pct = 0.01) {
+  if (!candles.length) return [];
+  const box = (pct * candles.reduce((s, c) => s + c.c, 0)) / candles.length;
+  if (!(box > 0)) return [];
+  const out = [];
+  let base = Math.round(candles[0].c / box) * box; // top edge of the starting level
+  let vol = 0;
+  for (const c of candles) {
+    vol += c.v ?? 0;
+    while (c.c >= base + box || c.c <= base - box) {
+      const up = c.c >= base + box;
+      const lo = up ? base : base - box;
+      const hi = lo + box;
+      out.push({ t: c.t, v: vol, o: up ? lo : hi, c: up ? hi : lo, h: hi, l: lo });
+      base += up ? box : -box;
+      vol = 0;
+    }
+  }
+  return out;
+}
+
 // What happened after each signal: forward return over the next `horizon`
 // bars. A win is the signal's direction playing out (undervalued -> rose,
 // overvalued -> fell). Signals too close to the end are excluded.
