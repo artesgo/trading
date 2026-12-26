@@ -1,9 +1,9 @@
 <script>
   import { adx, backtest, bollinger, heikinAshi, hhHl, macd, maCrosses, prevOvervalued, resample, renko, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
-  import { tradeMarks, tradePairs } from './portfolio.js';
+  import { dividendMarks, tradeMarks, tradePairs } from './portfolio.js';
   import { keyTarget, panWindow, zoomWindow } from './zoom.js';
 
-  let { candles, tf = 'daily', trades = [] } = $props();
+  let { candles, tf = 'daily', trades = [], dividends = [], nextDiv = null } = $props();
 
   // Time machine: `cut` is the index of the last visible bar. Dragging the
   // swipe bar left hides everything after that date, as if it did not exist
@@ -92,6 +92,22 @@
 
   let n = $derived(src.length);
 
+  // Right-side buffer: empty room past the last bar for the anticipated
+  // ex-dividend date. At least 2 weeks of bars, stretched to reach the date
+  // when it falls further out.
+  const BUFFER_MIN_DAYS = 14;
+  let bufDays = $derived(
+    nextDiv == null || n < 2 || nextDiv <= candles.at(-1).t ? 0 : Math.max(BUFFER_MIN_DAYS, (nextDiv - candles.at(-1).t) / 86400)
+  );
+  let barsPerDay = $derived(n >= 2 ? (n - 1) / ((candles.at(-1).t - candles[0].t) / 86400) : 0);
+  let bufBars = $derived(bufDays * barsPerDay);
+  let limit = $derived(n + bufBars); // window bound: data plus buffer
+  let nextMark = $derived(
+    bufBars > 0
+      ? { i: n - 1 + ((nextDiv - candles.at(-1).t) / 86400) * barsPerDay, date: new Date(nextDiv * 1000).toISOString().slice(0, 10) }
+      : null
+  );
+
   // Horizontal zoom: the visible window in bar indices. `view` eases toward
   // `target` each animation frame; a stale window (first paint, after a
   // timeframe switch) falls back to the full range.
@@ -108,7 +124,7 @@
   // full range. While time-travelling (`cut` set or its drag active) the
   // window is kept as-is even past the end of the data, so swiping right has
   // room to reveal hidden bars again.
-  let win = $derived(view.hi > view.lo && (view.hi <= n || cut != null || cutDrag) ? view : { lo: 0, hi: n });
+  let win = $derived(view.hi > view.lo && (view.hi <= limit || cut != null || cutDrag) ? view : { lo: 0, hi: limit });
   let step = $derived((W - 2 * PADX) / Math.max(1, win.hi - win.lo));
   let bw = $derived(Math.max(1, step * 0.7));
   let x = (i) => PADX + (i - win.lo) * step + step / 2;
@@ -153,13 +169,13 @@
     const r = svg.getBoundingClientRect();
     if (e.deltaY) {
       const frac = Math.min(1, Math.max(0, (((e.clientX - r.left) / r.width) * W - PADX) / (W - 2 * PADX)));
-      target = zoomWindow(win, frac, e.deltaY, n, MIN_SPAN);
+      target = zoomWindow(win, frac, e.deltaY, limit, MIN_SPAN);
     }
     if (e.deltaX) {
       // horizontal scroll pans: screen px → viewBox units → bars; chain onto
       // the pending zoom target so diagonal gestures compose
       const base = target.hi > target.lo ? target : win;
-      target = panWindow(base, (e.deltaX * (W / r.width)) / step, n);
+      target = panWindow(base, (e.deltaX * (W / r.width)) / step, limit);
     }
     if (reduceMotion) view = { ...target };
     else if (!raf) raf = requestAnimationFrame(tick);
@@ -207,7 +223,7 @@
   function onPointerMove(e) {
     if (!drag) return;
     const bars = ((e.clientX - drag.x0) * (W / drag.w)) / step;
-    const next = panWindow({ lo: drag.lo, hi: drag.hi }, -bars, n);
+    const next = panWindow({ lo: drag.lo, hi: drag.hi }, -bars, limit);
     target = next;
     view = next;
   }
@@ -269,7 +285,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey || n < 2) return;
     const t = e.target;
     if (t instanceof HTMLElement && (t.matches('input, select, textarea') || t.isContentEditable)) return;
-    const next = keyTarget(target.hi > target.lo ? target : win, e.key.toLowerCase(), n, MIN_SPAN);
+    const next = keyTarget(target.hi > target.lo ? target : win, e.key.toLowerCase(), limit, MIN_SPAN);
     if (!next) return;
     e.preventDefault();
     target = next;
@@ -338,6 +354,14 @@
   // to the last visible bar.
   let tradeDots = $derived(tradeMarks(cut == null ? trades : trades.filter((t) => t.date <= dates.at(-1)), dates));
 
+  // Ex-dividend dates mapped onto bars like trade dots; hidden past the cut.
+  let divMarks = $derived(
+    dividendMarks(
+      cut == null ? dividends : dividends.filter((d) => new Date(d.t * 1000).toISOString().slice(0, 10) <= dates.at(-1)),
+      dates
+    )
+  );
+
   // Pair lines: connect each sell dot to the buy dots it consumes (journal
   // matching: the Sell-button tag first, then FIFO). Trades without a dot
   // (off the candle range) draw no line.
@@ -357,6 +381,8 @@
   // Trade dots: yellow buys, blue sells — distinct from the green/red signal markers.
   const BUY_COLOR = '#e5c07b';
   const SELL_COLOR = '#4c8dff';
+  // Ex-dividend markers: brown-orange, clear of the green/red signals.
+  const DIV_COLOR = '#d19a66';
 
   // Hover: index the bar under the cursor, park the tooltip near the pointer.
   let hover = $state(null);
@@ -434,6 +460,9 @@
     {#each breakoutMarks as i}
       <circle cx={x(i)} cy={yP(bars[i].h) - 6} r="3" fill={UP} stroke="#14171e" stroke-width="1" />
     {/each}
+    {#each divMarks as m}
+      <circle cx={x(m.i)} cy={yP(bars[m.i].l) + 12} r="3" fill={DIV_COLOR} stroke="#14171e" stroke-width="1" />
+    {/each}
     <defs>
       {#each pairLines as l, k}
         <linearGradient id={`pair-${k}`} gradientUnits="userSpaceOnUse" x1={x(l.i1)} y1={yP(l.p1)} x2={x(l.i2)} y2={yP(l.p2)}>
@@ -448,6 +477,10 @@
     {#each tradeDots as m}
       <circle cx={x(m.i)} cy={yP(m.t.price)} r="4" fill={m.t.side === 'Buy' ? BUY_COLOR : SELL_COLOR} stroke="#14171e" stroke-width="1.5" />
     {/each}
+    {#if nextMark}
+      <line x1={x(nextMark.i)} y1="0" x2={x(nextMark.i)} y2={H_PRICE} stroke={DIV_COLOR} stroke-width="1" stroke-dasharray="4 3" opacity="0.75" />
+      <text x={x(nextMark.i)} y={H_PRICE / 2 + 4} font-size="14" text-anchor="middle" fill={DIV_COLOR}>💰</text>
+    {/if}
     <text x="16" y="20" class="lg" fill="#4c8dff">SMA50</text>
     <text x="70" y="20" class="lg" fill="#f0a030">SMA200</text>
     <text x="136" y="20" class="lg" fill="#7d9ac8">BB(20,2)</text>
@@ -457,6 +490,9 @@
     <text x="474" y="20" class="lg" fill={DOWN}>● dead cross</text>
     <text x="556" y="20" class="lg" fill={UP}>● volume spike</text>
     <text x="650" y="20" class="lg" fill={UP}>● volume breakout</text>
+    {#if dividends.length}
+      <text x="760" y="20" class="lg" fill={DIV_COLOR}>● ex-div</text>
+    {/if}
     {#if n}
       <text x={PADX} y={H_PRICE - 6} class="lg" fill="#9aa4b5">{dateLabels[0]}</text>
       <text x={W / 2} y={H_PRICE - 6} class="lg" fill="#9aa4b5" text-anchor="middle">{dateLabels[1]}</text>
@@ -520,6 +556,9 @@
       {/if}
       {#each tradeDots.filter((m) => m.i === hover.i) as m}
         <div class="tip-sig" style="color: {m.t.side === 'Buy' ? BUY_COLOR : SELL_COLOR}">📒 {m.t.side} {m.t.qty} @ {m.t.price.toFixed(2)}</div>
+      {/each}
+      {#each divMarks.filter((m) => m.i === hover.i) as m}
+        <div class="tip-sig" style="color: {DIV_COLOR}">💵 ex-dividend ${m.a.toFixed(2)}</div>
       {/each}
       {#if sig[hover.i] > 0}
         <div class="tip-sig" style="color: {UP}">▲ undervalued signal</div>
@@ -622,6 +661,9 @@
     <br />
     ▲ Undervalued: {btUnder.count ? `${btUnder.count} signals · avg ${pct(btUnder.avg)} · ${btUnder.wins}/${btUnder.count} rose` : 'none in range'}
     &ensp; ▼ Overvalued: {btOver.count ? `${btOver.count} signals · avg ${pct(btOver.avg)} · ${btOver.wins}/${btOver.count} fell` : 'none in range'}
+    {#if nextMark}
+      <br />💰 anticipated ex-dividend {nextMark.date}{dividends.length ? ` · most recent ${dividends.at(-1).a.toFixed(2)}` : ''}
+    {/if}
     {#if cut != null}
       <br />⏱ time machine — everything after {dates[cut]} is hidden · swipe the bar right, or click it, to restore
     {/if}

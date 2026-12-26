@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computePortfolio, tradeMarks, tradePairs } from '../src/lib/portfolio.js';
+import { computePortfolio, dividendMarks, tradeMarks, tradePairs } from '../src/lib/portfolio.js';
 
 // epoch seconds for a UTC date, matching the ex-date conversion in the app
 const ts = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
@@ -125,6 +125,18 @@ test('tradeMarks maps trades onto bars: exact date, else the prior bar, older tr
   const m = tradeMarks(trades, dates);
   assert.deepEqual(m.map((x) => x.i), [1, 1]);
   assert.deepEqual(m.map((x) => x.t.id), ['a', 'b']);
+});
+
+test('dividendMarks maps ex-dates onto bars: exact date, else the prior bar, outside the range skipped', () => {
+  const dates = ['2026-01-05', '2026-01-06', '2026-01-09'];
+  const dividends = [
+    { t: ts(2026, 1, 6), a: 0.25 },  // exact match
+    { t: ts(2026, 1, 7), a: 0.25 },  // no bar that day: prior bar
+    { t: ts(2025, 12, 1), a: 0.25 }, // older than the chart: skipped
+  ];
+  const m = dividendMarks(dividends, dates);
+  assert.deepEqual(m.map((x) => x.i), [1, 1]);
+  assert.deepEqual(m.map((x) => x.a), [0.25, 0.25]);
 });
 
 test('tradePairs matches sells to consumed buys: from-tag first, then FIFO, partial consumption included', () => {

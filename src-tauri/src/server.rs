@@ -60,6 +60,7 @@ pub struct Dividend {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Analysis {
     ticker: String,
     name: String,
@@ -67,6 +68,7 @@ pub struct Analysis {
     metrics: Metrics,
     candles: Vec<Candle>,
     dividends: Vec<Dividend>,
+    next_div: Option<i64>, // anticipated next ex-dividend date (epoch seconds)
 }
 
 #[derive(Serialize)]
@@ -199,8 +201,9 @@ impl AppState {
         Ok(metrics)
     }
 
-    // Company names come from the v7 quote endpoint (batched: one request for all tickers).
-    async fn names(&self, tickers: &[String]) -> HashMap<String, String> {
+    // Company names and the anticipated ex-dividend date come from the v7 quote
+    // endpoint (batched: one request for all tickers). Ticker -> (name, next ex-div).
+    async fn names(&self, tickers: &[String]) -> HashMap<String, (String, Option<i64>)> {
         let mut out = HashMap::new();
         if tickers.is_empty() {
             return out;
@@ -223,7 +226,7 @@ impl AppState {
                     q["symbol"].as_str(),
                     q["shortName"].as_str().or_else(|| q["longName"].as_str()),
                 ) {
-                    out.insert(sym.to_string(), name.to_string());
+                    out.insert(sym.to_string(), (name.to_string(), q["ExDividendDate"].as_i64()));
                 }
             }
         }
@@ -270,9 +273,11 @@ pub async fn analyze(ticker: String, tf: Option<String>, state: State<'_, AppSta
     let (candles, dividends) = hist?;
     // Fundamentals and names are optional: a chart still loads without them (score n/a).
     let metrics = fund.unwrap_or_else(|_| Metrics::none());
-    let name = names.get(&ticker).cloned().unwrap_or_else(|| ticker.clone());
+    let quote = names.get(&ticker);
+    let name = quote.map(|(n, _)| n.clone()).unwrap_or_else(|| ticker.clone());
+    let next_div = quote.and_then(|(_, d)| *d);
     let score = value_score(&metrics);
-    Ok(Analysis { ticker, name, score, metrics, candles, dividends })
+    Ok(Analysis { ticker, name, score, metrics, candles, dividends, next_div })
 }
 
 // Candles only (no fundamentals): the frontend computes value signals from
@@ -297,7 +302,7 @@ pub async fn screen(tickers: Vec<String>, state: State<'_, AppState>) -> Result<
         if let Ok(metrics) = state.fundamentals(t).await {
             rows.push(Row {
                 ticker: t.clone(),
-                name: names.get(t).cloned().unwrap_or_else(|| t.clone()),
+                name: names.get(t).map(|(n, _)| n.clone()).unwrap_or_else(|| t.clone()),
                 score: value_score(&metrics),
                 metrics,
             });

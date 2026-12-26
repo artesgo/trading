@@ -402,7 +402,7 @@
             {analysis.name} <span class="score">{analysis.score ?? 'n/a'}/100</span>
             <span class="tfmark">{{ daily: '', hourly: '1h', '4h': '4h', weekly: 'W', monthly: 'M' }[tf]}</span>
           </h2>
-          <Chart candles={analysis.candles} tf={tf} trades={trades} />
+          <Chart candles={analysis.candles} tf={tf} trades={trades} dividends={analysis.dividends} nextDiv={analysis.nextDiv} />
         </section>
         {/key}
       {/if}

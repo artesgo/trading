@@ -84,6 +84,20 @@ export function tradeMarks(trades, dates) {
   return out;
 }
 
+// Maps ex-dividend dates onto candle indices for chart markers: exact date
+// match, else the last bar on or before the ex-date. Dates outside the candle
+// range are skipped.
+export function dividendMarks(dividends, dates) {
+  const out = [];
+  for (const d of dividends) {
+    const date = new Date(d.t * 1000).toISOString().slice(0, 10);
+    let i = dates.indexOf(date);
+    if (i < 0) i = dates.findLastIndex((dt) => dt <= date);
+    if (i >= 0) out.push({ i, a: d.a, date });
+  }
+  return out;
+}
+
 // Pairs each sell with the buy trades it consumes, using the journal's own
 // matching rules (computePortfolio): the sell's `from` lot first, then
 // oldest-first (FIFO). A sell can consume parts of several buys; sells with
