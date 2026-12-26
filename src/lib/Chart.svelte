@@ -438,7 +438,7 @@
     </button>
     <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => (barType = 'kagi')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M5 14 V8 H11" /><path d="M11 8 V2" stroke-width="3.5" />
+        <path d="M4 13 V4 H12 V13" stroke-linecap="butt" />
       </svg>
     </button>
   </div>
