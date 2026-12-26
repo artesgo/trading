@@ -421,24 +421,24 @@
   <div class="bargrp" role="group" aria-label="Bar type">
     <button class={`bt${barType === 'candles' ? ' on' : ''}`} title="Candles" aria-label="Candles" onclick={() => (barType = 'candles')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <line x1="5" y1="2" x2="5" y2="14" /><rect x="3" y="5" width="4" height="6" />
-        <line x1="11" y1="4" x2="11" y2="14" /><rect x="9" y="8" width="4" height="4" />
+        <line x1="4.5" y1="2" x2="4.5" y2="14" /><rect x="3" y="4.5" width="3" height="6" />
+        <line x1="11.5" y1="2" x2="11.5" y2="14" /><rect class="fill" x="10" y="6.5" width="3" height="5" />
       </svg>
     </button>
     <button class={`bt${barType === 'heikin' ? ' on' : ''}`} title="Heikin Ashi" aria-label="Heikin Ashi" onclick={() => (barType = 'heikin')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <line x1="5" y1="2" x2="5" y2="14" /><rect class="fill" x="3" y="6" width="4" height="5" />
-        <line x1="11" y1="2" x2="11" y2="14" /><rect class="fill" x="9" y="4" width="4" height="6" />
+        <line x1="4.5" y1="2" x2="4.5" y2="14" /><rect class="fill" x="3" y="4" width="3" height="6" />
+        <line x1="11.5" y1="2" x2="11.5" y2="14" /><rect class="fill" x="10" y="6" width="3" height="6" />
       </svg>
     </button>
     <button class={`bt${barType === 'renko' ? ' on' : ''}`} title="Renko" aria-label="Renko" onclick={() => (barType = 'renko')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <rect x="1.5" y="10.5" width="5" height="3.5" /><rect x="6.5" y="6" width="5" height="3.5" /><rect x="11.5" y="2" width="3.5" height="3.5" />
+        <rect x="1" y="10.5" width="4.5" height="3.5" /><rect x="6" y="6" width="4.5" height="3.5" /><rect x="11" y="1.5" width="4" height="3.5" />
       </svg>
     </button>
     <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => (barType = 'kagi')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M4 14 V9 H11" /><path d="M11 9 V2" stroke-width="3.5" />
+        <path d="M5 14 V8 H11" /><path d="M11 8 V2" stroke-width="3.5" />
       </svg>
     </button>
   </div>
