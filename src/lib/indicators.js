@@ -298,6 +298,57 @@ export function renko(candles, pct = 0.01) {
   return out;
 }
 
+// Kagi: close-based lines. A down phase extends while closes make new lows and
+// reverses up once a close clears the previous yang high; mirrored for up
+// phases. Each completed segment becomes one bar, plus the in-progress segment.
+export function kagi(candles) {
+  if (!candles.length) return [];
+  const out = [];
+  let dir = -1; // current phase: -1 down (yin), +1 up (yang)
+  let high = candles[0].c; // yang reference high
+  let low = candles[0].c; // yin reference low
+  let open = candles[0].c; // start of the current segment
+  let ext = candles[0].c; // current extreme of the segment
+  let t = candles[0].t;
+  let vol = 0;
+  const bar = (o, c, v) => ({ t, v, o, c, h: Math.max(o, c), l: Math.min(o, c) });
+  for (const c of candles) {
+    const p = c.c;
+    vol += c.v ?? 0;
+    if (dir === -1) {
+      if (p < low) {
+        ext = p;
+        low = p;
+        t = c.t;
+      } else if (p > high) {
+        out.push(bar(open, ext, vol)); // completed yin segment
+        dir = 1;
+        open = ext;
+        ext = p;
+        high = p;
+        t = c.t;
+        vol = 0;
+      }
+    } else {
+      if (p > high) {
+        ext = p;
+        high = p;
+        t = c.t;
+      } else if (p < low) {
+        out.push(bar(open, ext, vol)); // completed yang segment
+        dir = -1;
+        open = ext;
+        ext = p;
+        low = p;
+        t = c.t;
+        vol = 0;
+      }
+    }
+  }
+  if (ext !== open) out.push(bar(open, ext, vol)); // in-progress segment
+  return out;
+}
+
 // What happened after each signal: forward return over the next `horizon`
 // bars. A win is the signal's direction playing out (undervalued -> rose,
 // overvalued -> fell). Signals too close to the end are excluded.

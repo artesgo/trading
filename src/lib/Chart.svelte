@@ -1,5 +1,5 @@
 <script>
-  import { adx, backtest, bollinger, heikinAshi, hhHl, macd, maCrosses, prevOvervalued, resample, renko, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
+  import { adx, backtest, bollinger, heikinAshi, hhHl, kagi, macd, maCrosses, prevOvervalued, resample, renko, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
   import { dividendMarks, tradeMarks, tradePairs } from './portfolio.js';
   import { keyTarget, panWindow, zoomWindow } from './zoom.js';
 
@@ -11,11 +11,13 @@
   let cut = $state(null);
   let shown = $derived(cut == null ? candles : candles.slice(0, cut + 1));
 
-  // Bar type: standard candles, Heikin Ashi smoothing, or Renko bricks. Renko's
-  // box is a fixed 1% of the mean close.
+  // Bar type: standard candles, Heikin Ashi smoothing, Renko bricks, or Kagi.
+  // Renko's box is a fixed 1% of the mean close.
   // shortcut: fixed-percent box, not volatility-adaptive; ATR sizing if bricks misfit.
   let barType = $state('candles');
-  let src = $derived(barType === 'heikin' ? heikinAshi(shown) : barType === 'renko' ? renko(shown) : shown);
+  let src = $derived(
+    barType === 'heikin' ? heikinAshi(shown) : barType === 'renko' ? renko(shown) : barType === 'kagi' ? kagi(shown) : shown
+  );
 
   const W = 1000;
   const H_PRICE = 340;
@@ -417,9 +419,28 @@
 
 <div class="chart">
   <div class="bargrp" role="group" aria-label="Bar type">
-    {#each [['candles', 'Candles'], ['heikin', 'Heikin Ashi'], ['renko', 'Renko']] as [type, label]}
-      <button class={`tf${barType === type ? ' on' : ''}`} onclick={() => (barType = type)}>{label}</button>
-    {/each}
+    <button class={`bt${barType === 'candles' ? ' on' : ''}`} title="Candles" aria-label="Candles" onclick={() => (barType = 'candles')}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <line x1="5" y1="2" x2="5" y2="14" /><rect x="3" y="5" width="4" height="6" />
+        <line x1="11" y1="4" x2="11" y2="14" /><rect x="9" y="8" width="4" height="4" />
+      </svg>
+    </button>
+    <button class={`bt${barType === 'heikin' ? ' on' : ''}`} title="Heikin Ashi" aria-label="Heikin Ashi" onclick={() => (barType = 'heikin')}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <line x1="5" y1="2" x2="5" y2="14" /><rect class="fill" x="3" y="6" width="4" height="5" />
+        <line x1="11" y1="2" x2="11" y2="14" /><rect class="fill" x="9" y="4" width="4" height="6" />
+      </svg>
+    </button>
+    <button class={`bt${barType === 'renko' ? ' on' : ''}`} title="Renko" aria-label="Renko" onclick={() => (barType = 'renko')}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="1.5" y="10.5" width="5" height="3.5" /><rect x="6.5" y="6" width="5" height="3.5" /><rect x="11.5" y="2" width="3.5" height="3.5" />
+      </svg>
+    </button>
+    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => (barType = 'kagi')}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M4 14 V9 H11" /><path d="M11 9 V2" stroke-width="3.5" />
+      </svg>
+    </button>
   </div>
   <svg viewBox="0 0 {W} {H_PRICE}">
     {#if hover}
@@ -674,18 +695,19 @@
   .chart {
     position: relative;
   }
-  /* bar-type toggle, matching the timeframe buttons in App.svelte */
+  /* bar-type toggle: icon buttons with name tooltips, like the chart-type picker */
   .bargrp {
     display: flex;
     gap: 4px;
     margin-bottom: 6px;
   }
   .bargrp button {
+    display: flex;
+    padding: 6px 8px;
     background: #1b1f27;
     border: 1px solid #3a4150;
-    color: #9aa4b5;
-    padding: 6px 12px;
     border-radius: 6px;
+    color: #9aa4b5;
     cursor: pointer;
   }
   .bargrp button:hover {
@@ -695,6 +717,17 @@
     background: #2c5cff;
     border-color: #2c5cff;
     color: #fff;
+  }
+  .bargrp button svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .bargrp button svg .fill {
+    fill: currentColor;
   }
   .chart svg {
     width: 100%;

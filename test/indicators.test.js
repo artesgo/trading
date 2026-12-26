@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sma, rsi, macd, bollinger, valueSignals, backtest, recentSignal, resample, prevOvervalued, roc, maCrosses, obv, volSpikes, volBreakouts, adx, upStreaks, hhHl, heikinAshi, renko } from '../src/lib/indicators.js';
+import { sma, rsi, macd, bollinger, valueSignals, backtest, recentSignal, resample, prevOvervalued, roc, maCrosses, obv, volSpikes, volBreakouts, adx, upStreaks, hhHl, heikinAshi, renko, kagi } from '../src/lib/indicators.js';
 
 const up = Array.from({ length: 60 }, (_, i) => 100 + i);
 
@@ -248,6 +248,20 @@ test('renko bricks span a fixed box and skip noise', () => {
   // degenerate prices produce nothing
   assert.deepEqual(renko([{ t: 0, o: 0, h: 0, l: 0, c: 0 }], 0.01), []);
   assert.deepEqual(renko([], 0.01), []);
+});
+
+test('kagi segments reverse only past the previous extreme', () => {
+  const day = (d) => d * 86400;
+  const candles = [100, 95, 105, 90, 110].map((c, i) => ({ t: day(i + 1), o: c, h: c, l: c, c }));
+  const bars = kagi(candles);
+  // yin 100->95, yang 95->105, yin 105->90, then the in-progress yang 90->110
+  assert.deepEqual(bars.map((b) => [b.o, b.c]), [[100, 95], [95, 105], [105, 90], [90, 110]]);
+  // a segment carries the time of the bar that ended it
+  assert.equal(bars[1].t, day(3));
+  // a reversal within one bar of noise never happens: flat closes make no bars
+  const flat = [100, 100, 100].map((c, i) => ({ t: day(i), o: c, h: c, l: c, c }));
+  assert.deepEqual(kagi(flat), []);
+  assert.deepEqual(kagi([]), []);
 });
 
 test('backtest measures forward returns and direction wins', () => {
