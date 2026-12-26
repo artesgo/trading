@@ -22,6 +22,29 @@ export function panWindow(cur, shift, n) {
   return { lo, hi: lo + span };
 }
 
+// Re-anchor a zoom window onto a bar set that re-indexed the same data
+// (renko/kagi fold bars). Keeps the dates the window covered: the old edges'
+// times locate the new indices. Returns null when either set is too small.
+export function remapWindow(oldBars, newBars, lo, hi) {
+  if (oldBars.length < 2 || newBars.length < 2) return null;
+  const clamp = (i) => Math.min(oldBars.length - 1, Math.max(0, Math.floor(i)));
+  const t0 = oldBars[clamp(lo)].t;
+  const t1 = oldBars[clamp(Math.ceil(hi) - 1)].t;
+  const firstAt = (v) => {
+    let a = 0;
+    let b = newBars.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (newBars[m].t < v) a = m + 1;
+      else b = m;
+    }
+    return a;
+  };
+  const lo2 = firstAt(t0);
+  const hi2 = firstAt(t1 + 1); // include every new bar up to the old right edge
+  return { lo: Math.min(lo2, newBars.length - 1), hi: Math.min(Math.max(hi2, lo2 + 1), newBars.length) };
+}
+
 // WASD keyboard nav: w/s zoom around the window centre, a/d pan sideways by
 // 10% of the span. Returns null for keys it doesn't handle.
 export function keyTarget(cur, key, n, minSpan) {

@@ -1,7 +1,7 @@
 <script>
   import { adx, backtest, bollinger, heikinAshi, hhHl, kagi, macd, maCrosses, prevOvervalued, resample, renko, roc, rsi, sma, upStreaks, valueSignals, volBreakouts, volSpikes } from './indicators.js';
   import { dividendMarks, tradeMarks, tradePairs } from './portfolio.js';
-  import { keyTarget, panWindow, zoomWindow } from './zoom.js';
+  import { keyTarget, panWindow, remapWindow, zoomWindow } from './zoom.js';
 
   let { candles, tf = 'daily', trades = [], dividends = [], nextDiv = null } = $props();
 
@@ -194,10 +194,24 @@
   let anchor = $state(null);
   $effect(() => {
     candles;
-    barType; // switching bar type re-indexes the bars: drop anchor and cut
+    barType; // switching bar type re-indexes the bars: drop anchor, cut and hover
     anchor = null;
     cut = null; // a new candle set (load / timeframe switch) ends time travel too
+    hover = null; // hover indices are stale once bars re-index
   });
+
+  // Bar-type switch: renko/kagi fold the bars, so the zoom window is remapped
+  // by date to stay on the same date range instead of jumping elsewhere.
+  function setBarType(bt) {
+    if (bt === barType) return;
+    const old = src;
+    const oldWin = view.hi > view.lo ? win : null;
+    barType = bt;
+    if (oldWin) {
+      const next = remapWindow(old, src, oldWin.lo, oldWin.hi);
+      if (next) view = target = next;
+    }
+  }
 
   // Bar index under a clientX, same mapping as onMove.
   function barAt(clientX, svg) {
@@ -419,24 +433,24 @@
 
 <div class="chart">
   <div class="bargrp" role="group" aria-label="Bar type">
-    <button class={`bt${barType === 'candles' ? ' on' : ''}`} title="Candles" aria-label="Candles" onclick={() => (barType = 'candles')}>
+    <button class={`bt${barType === 'candles' ? ' on' : ''}`} title="Candles" aria-label="Candles" onclick={() => setBarType('candles')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <line x1="4.5" y1="2" x2="4.5" y2="14" /><rect x="3" y="4.5" width="3" height="6" />
         <line x1="11.5" y1="2" x2="11.5" y2="14" /><rect class="fill" x="10" y="6.5" width="3" height="5" />
       </svg>
     </button>
-    <button class={`bt${barType === 'heikin' ? ' on' : ''}`} title="Heikin Ashi" aria-label="Heikin Ashi" onclick={() => (barType = 'heikin')}>
+    <button class={`bt${barType === 'heikin' ? ' on' : ''}`} title="Heikin Ashi" aria-label="Heikin Ashi" onclick={() => setBarType('heikin')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <line x1="4.5" y1="2" x2="4.5" y2="14" /><rect class="fill" x="3" y="4" width="3" height="6" />
         <line x1="11.5" y1="2" x2="11.5" y2="14" /><rect class="fill" x="10" y="6" width="3" height="6" />
       </svg>
     </button>
-    <button class={`bt${barType === 'renko' ? ' on' : ''}`} title="Renko" aria-label="Renko" onclick={() => (barType = 'renko')}>
+    <button class={`bt${barType === 'renko' ? ' on' : ''}`} title="Renko" aria-label="Renko" onclick={() => setBarType('renko')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <rect x="1" y="10.5" width="4.5" height="3.5" /><rect x="6" y="6" width="4.5" height="3.5" /><rect x="11" y="1.5" width="4" height="3.5" />
       </svg>
     </button>
-    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => (barType = 'kagi')}>
+    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => setBarType('kagi')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M4 13 V4 H12 V13" stroke-linecap="butt" />
       </svg>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { keyTarget, panWindow, zoomWindow } from '../src/lib/zoom.js';
+import { keyTarget, panWindow, remapWindow, zoomWindow } from '../src/lib/zoom.js';
 
 const N = 100;
 const MIN = 20;
@@ -76,4 +76,27 @@ test('w/s zoom around the window centre, a/d pan by a tenth of the span', () => 
   const a = keyTarget(cur, 'a', N, MIN);
   assert.ok(Math.abs(a.lo - 16) < 1e-9 && Math.abs(a.hi - 56) < 1e-9, 'a pans left');
   assert.strictEqual(keyTarget(cur, 'q', N, MIN), null, 'other keys are ignored');
+});
+
+test('remapping to folded bars keeps the window on the same date range', () => {
+  // daily bars one day apart; the folded set keeps every 5th bar
+  const daily = Array.from({ length: 100 }, (_, i) => ({ t: i * 86400 }));
+  const folded = daily.filter((_, i) => i % 5 === 0);
+  const win = remapWindow(daily, folded, 20, 60);
+  assert.strictEqual(folded[win.lo].t, daily[20].t, 'left edge lands on the old left date');
+  assert.ok(folded[win.hi - 1].t <= daily[59].t, 'right edge stops at the old right date');
+  assert.ok(folded[Math.min(win.hi, folded.length - 1)] === undefined || folded[win.hi].t > daily[59].t, 'nothing past the old right date');
+});
+
+test('remapping a full-range window stays full range', () => {
+  const daily = Array.from({ length: 100 }, (_, i) => ({ t: i * 86400 }));
+  const folded = daily.filter((_, i) => i % 5 === 0);
+  const win = remapWindow(daily, folded, 0, 100);
+  assert.deepStrictEqual(win, { lo: 0, hi: folded.length });
+});
+
+test('remapping refuses sets too small to map', () => {
+  const daily = Array.from({ length: 100 }, (_, i) => ({ t: i * 86400 }));
+  assert.strictEqual(remapWindow(daily, [{ t: 0 }], 0, 50), null);
+  assert.strictEqual(remapWindow([{ t: 0 }], daily, 0, 50), null);
 });
