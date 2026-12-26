@@ -23,7 +23,7 @@ export function panWindow(cur, shift, n) {
 }
 
 // Re-anchor a zoom window onto a bar set that re-indexed the same data
-// (renko/kagi fold bars). Keeps the dates the window covered: the old edges'
+// (renko folds bars). Keeps the dates the window covered: the old edges'
 // times locate the new indices. Returns null when either set is too small.
 export function remapWindow(oldBars, newBars, lo, hi) {
   if (oldBars.length < 2 || newBars.length < 2) return null;

@@ -200,7 +200,7 @@
     hover = null; // hover indices are stale once bars re-index
   });
 
-  // Bar-type switch: renko/kagi fold the bars, so the zoom window is remapped
+  // Bar-type switch: renko folds the bars, so the zoom window is remapped
   // by date to stay on the same date range instead of jumping elsewhere.
   function setBarType(bt) {
     if (bt === barType) return;

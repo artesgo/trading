@@ -300,52 +300,42 @@ export function renko(candles, pct = 0.01) {
 
 // Kagi: close-based lines. A down phase extends while closes make new lows and
 // reverses up once a close clears the previous yang high; mirrored for up
-// phases. Each completed segment becomes one bar, plus the in-progress segment.
+// phases. One bar per source candle keeps the time axis true to the candles:
+// each bar spans the current segment's open to its running extreme, so every
+// unit of time carries a segment and slow phases read wide, quick ones narrow.
 export function kagi(candles) {
-  if (!candles.length) return [];
   const out = [];
+  if (!candles.length) return out;
   let dir = -1; // current phase: -1 down (yin), +1 up (yang)
   let high = candles[0].c; // yang reference high
   let low = candles[0].c; // yin reference low
   let open = candles[0].c; // start of the current segment
   let ext = candles[0].c; // current extreme of the segment
-  let t = candles[0].t;
-  let vol = 0;
-  const bar = (o, c, v) => ({ t, v, o, c, h: Math.max(o, c), l: Math.min(o, c) });
   for (const c of candles) {
     const p = c.c;
-    vol += c.v ?? 0;
     if (dir === -1) {
       if (p < low) {
         ext = p;
         low = p;
-        t = c.t;
       } else if (p > high) {
-        out.push(bar(open, ext, vol)); // completed yin segment
         dir = 1;
-        open = ext;
+        open = ext; // new yang starts at the yin pivot
         ext = p;
         high = p;
-        t = c.t;
-        vol = 0;
       }
     } else {
       if (p > high) {
         ext = p;
         high = p;
-        t = c.t;
       } else if (p < low) {
-        out.push(bar(open, ext, vol)); // completed yang segment
         dir = -1;
-        open = ext;
+        open = ext; // new yin starts at the yang pivot
         ext = p;
         low = p;
-        t = c.t;
-        vol = 0;
       }
     }
+    out.push({ t: c.t, v: c.v ?? 0, o: open, c: ext, h: Math.max(open, ext), l: Math.min(open, ext) });
   }
-  if (ext !== open) out.push(bar(open, ext, vol)); // in-progress segment
   return out;
 }
 

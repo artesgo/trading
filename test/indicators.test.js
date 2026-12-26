@@ -254,13 +254,17 @@ test('kagi segments reverse only past the previous extreme', () => {
   const day = (d) => d * 86400;
   const candles = [100, 95, 105, 90, 110].map((c, i) => ({ t: day(i + 1), o: c, h: c, l: c, c }));
   const bars = kagi(candles);
-  // yin 100->95, yang 95->105, yin 105->90, then the in-progress yang 90->110
-  assert.deepEqual(bars.map((b) => [b.o, b.c]), [[100, 95], [95, 105], [105, 90], [90, 110]]);
-  // a segment carries the time of the bar that ended it
-  assert.equal(bars[1].t, day(3));
-  // a reversal within one bar of noise never happens: flat closes make no bars
+  // one bar per source candle: flat start, yin 100->95, yang 95->105,
+  // yin 105->90, then the in-progress yang 90->110
+  assert.equal(bars.length, candles.length);
+  assert.deepEqual(bars.map((b) => [b.o, b.c]), [[100, 100], [100, 95], [95, 105], [105, 90], [90, 110]]);
+  // every bar sits at its source candle's time, so the time axis stays true
+  assert.deepEqual(bars.map((b) => b.t), candles.map((c) => c.t));
+  // a reversal within one bar of noise never happens: flat closes give flat bars
   const flat = [100, 100, 100].map((c, i) => ({ t: day(i), o: c, h: c, l: c, c }));
-  assert.deepEqual(kagi(flat), []);
+  const flatBars = kagi(flat);
+  assert.equal(flatBars.length, 3);
+  assert.deepEqual(flatBars.map((b) => [b.o, b.c]), [[100, 100], [100, 100], [100, 100]]);
   assert.deepEqual(kagi([]), []);
 });
 
