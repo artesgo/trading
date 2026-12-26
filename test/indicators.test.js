@@ -1,0 +1,222 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { sma, rsi, macd, bollinger, valueSignals, backtest, recentSignal, resample, prevOvervalued, roc, maCrosses, obv, volSpikes, volBreakouts, adx, upStreaks, hhHl } from '../src/lib/indicators.js';
+
+const up = Array.from({ length: 60 }, (_, i) => 100 + i);
+
+test('sma averages the trailing window', () => {
+  assert.deepEqual(sma([1, 2, 3, 4], 2), [null, 1.5, 2.5, 3.5]);
+});
+
+test('roc measures the fractional return over n bars', () => {
+  const r = roc([100, 110, 121], 2);
+  assert.equal(r[0], null);
+  assert.equal(r[1], null);
+  assert.ok(Math.abs(r[2] - 0.21) < 1e-9);
+  // fewer bars than the window: nothing to measure
+  assert.deepEqual(roc([100], 5), [null]);
+});
+
+test('rsi stays within 0-100 and hits ~100 on a pure uptrend', () => {
+  const r = rsi(up).filter((v) => v !== null);
+  assert.ok(r.length > 0);
+  assert.ok(r.every((v) => v >= 0 && v <= 100));
+  assert.ok(r.at(-1) > 90);
+});
+
+test('macd returns three aligned series', () => {
+  const { line, signal, hist } = macd(up);
+  assert.equal(line.length, up.length);
+  assert.equal(signal.length, up.length);
+  assert.equal(hist.length, up.length);
+});
+
+test('bollinger bands sit at middle ± k*stddev', () => {
+  const { middle, upper, lower } = bollinger([1, 2, 3, 4, 5], 2, 2);
+  assert.deepEqual(middle, [null, 1.5, 2.5, 3.5, 4.5]);
+  assert.equal(upper[0], null);
+  // window [1,2]: mean 1.5, population sd 0.5 -> 1.5 ± 1
+  assert.equal(upper[1], 2.5);
+  assert.equal(lower[1], 0.5);
+  // window [4,5]: mean 4.5, sd 0.5 -> 4.5 ± 1
+  assert.equal(upper[4], 5.5);
+  assert.equal(lower[4], 3.5);
+  // flat series collapses to a single line
+  const flat = bollinger([5, 5, 5, 5], 2, 2);
+  assert.deepEqual(flat.upper.slice(1), [5, 5, 5]);
+  assert.deepEqual(flat.lower.slice(1), [5, 5, 5]);
+});
+
+test('valueSignals needs all three indicators to agree', () => {
+  const closes = [100, 90];
+  // close < SMA50 + RSI < 30 + hist < 0 -> undervalued; strength = trend gap + RSI depth
+  const under = valueSignals(closes, [null, 95], [null, 95], [null, 25], [null, -1])[1];
+  assert.ok(under > 0);
+  assert.ok(Math.abs(under - ((95 - 90) / 95 + (30 - 25) / 30)) < 1e-9);
+  // only two votes (close above SMA50) -> no signal
+  assert.equal(valueSignals(closes, [null, 85], [null, 85], [null, 25], [null, -1])[1], 0);
+  // close > SMA200 + RSI > 70 + hist > 0 -> overvalued, negative strength
+  assert.ok(valueSignals(closes, [null, 85], [null, 85], [null, 75], [null, 1])[1] < 0);
+  // warmup bars (null inputs) -> no signal
+  assert.equal(valueSignals(closes, [null, null], [null, null], [null, null], [null, null])[1], 0);
+});
+
+test('valueSignals minGap filters small stretches', () => {
+  // 5% below the anchor with the other votes: fires even with a 1% gap
+  assert.ok(valueSignals([100, 90], [null, 95], [null, 95], [null, 25], [null, -1], 0.01)[1] > 0);
+  // 0.5% below the anchor: too small on an intraday bar -> no signal
+  assert.equal(valueSignals([100, 99.5], [null, 100], [null, 100], [null, 25], [null, -1], 0.01)[1], 0);
+  // symmetric on the overvalued side: 0.5% above the anchor -> no signal
+  assert.equal(valueSignals([100, 100.5], [null, 100], [null, 100], [null, 75], [null, 1], 0.01)[1], 0);
+});
+
+test('recentSignal reports the latest signal bar within the window', () => {
+  // long uptrend then a crash: the decline leaves the 3-indicator undervalued
+  // signal on the final bars
+  const closes = [
+    ...Array.from({ length: 250 }, (_, i) => 100 + i),
+    ...Array.from({ length: 60 }, (_, i) => 350 - i * 3),
+  ];
+  const times = closes.map((_, i) => i * 86400);
+  const sig = recentSignal(closes, times, times.at(-5));
+  assert.equal(sig?.side, 'under');
+  assert.ok(sig.strength > 0);
+  // window starts after the last bar -> nothing in range
+  assert.equal(recentSignal(closes, times, times.at(-1) + 1), null);
+});
+
+test('prevOvervalued anchors each bar to the last overvalued signal before it', () => {
+  const sig = [0, -1, 0, 0, -2, 0];
+  // an overvalued bar does not anchor to itself; only bars after it do
+  assert.deepEqual(prevOvervalued(sig), [-1, -1, 1, 1, 1, 4]);
+  assert.deepEqual(prevOvervalued([]), []);
+  assert.deepEqual(prevOvervalued([1, 0]), [-1, -1]);
+});
+
+test('resample aggregates daily candles into weekly and monthly bars', () => {
+  // Thu Jan 4 + Fri Jan 5 = one ISO week; Mon Jan 11 = the next week; all January
+  const day = (d) => Date.UTC(2024, 0, d) / 1000;
+  const candles = [
+    { t: day(4), o: 10, h: 12, l: 9, c: 11 },
+    { t: day(5), o: 11, h: 13, l: 10, c: 12 },
+    { t: day(11), o: 12, h: 14, l: 11, c: 13 },
+  ];
+  const w = resample(candles, 'weekly');
+  assert.equal(w.length, 2);
+  assert.deepEqual({ o: w[0].o, h: w[0].h, l: w[0].l, c: w[0].c }, { o: 10, h: 13, l: 9, c: 12 });
+  assert.equal(w[1].t, day(11));
+  // i = index of the last daily bar in the bucket, for overlay alignment
+  assert.deepEqual(w.map((b) => b.i), [1, 2]);
+  const m = resample(candles, 'monthly');
+  assert.equal(m.length, 1);
+  assert.deepEqual({ o: m[0].o, h: m[0].h, l: m[0].l, c: m[0].c }, { o: 10, h: 14, l: 9, c: 13 });
+  assert.equal(m[0].i, 2);
+});
+
+test('maCrosses flags golden and dead crossovers', () => {
+  // SMA50 crosses above SMA200 at bar 2, back below at bar 4
+  const s50 = [null, 10, 12, 11, 9];
+  const s200 = [null, 11, 11, 11, 11];
+  assert.deepEqual(maCrosses(s50, s200), [0, 0, 1, 0, -1]);
+  // warm-up bars (null previous value) never signal
+  assert.deepEqual(maCrosses([null, 12], [null, 11]), [0, 0]);
+});
+
+test('obv accumulates signed volume', () => {
+  // up day adds, down day subtracts, flat day adds nothing
+  assert.deepEqual(obv([10, 11, 10, 12], [100, 200, 300, 400]), [0, 200, -100, 300]);
+});
+
+test('volSpikes flags up days on volume >= 1.5x the 20-bar average', () => {
+  const n = 25;
+  const closes = Array.from({ length: n }, (_, i) => 100 + i); // steady uptrend
+  const flat = Array.from({ length: n }, () => 1000);
+  // average volume only -> no spike anywhere
+  assert.ok(volSpikes(closes, flat).every((s) => !s));
+  // 2000 vs a 1050 average (1.5x = 1575) on an up day -> spike
+  const spiky = [...flat];
+  spiky[24] = 2000;
+  assert.equal(volSpikes(closes, spiky)[24], true);
+  // same spike on a down day -> not accumulation
+  const down = [...closes];
+  down[24] = down[23] - 1;
+  assert.equal(volSpikes(down, spiky)[24], false);
+  // missing volume -> no spike
+  const missing = [...flat];
+  missing[24] = null;
+  assert.equal(volSpikes(closes, missing)[24], false);
+});
+
+test('volBreakouts flags closes above the prior 20-bar high on above-average volume', () => {
+  const n = 25;
+  const closes = Array.from({ length: n }, () => 100); // flat range
+  const highs = Array.from({ length: n }, () => 100);
+  const flat = Array.from({ length: n }, () => 1000);
+  // last bar clears the 20-bar resistance (100) on average volume -> unconfirmed
+  const breakout = [...closes];
+  breakout[24] = 105;
+  const hi = [...highs];
+  hi[24] = 105;
+  assert.ok(volBreakouts(breakout, hi, flat).every((s) => !s));
+  // same breakout on 2000 vs the 1050 average -> confirmed
+  const spiky = [...flat];
+  spiky[24] = 2000;
+  assert.equal(volBreakouts(breakout, hi, spiky)[24], true);
+  // heavy volume without a price breakout -> nothing
+  assert.equal(volBreakouts(closes, highs, spiky)[24], false);
+  // warm-up bars never confirm
+  assert.ok(volBreakouts(breakout, hi, spiky).slice(0, 20).every((s) => !s));
+  // missing volume -> no confirmation
+  const missing = [...flat];
+  missing[24] = null;
+  assert.equal(volBreakouts(breakout, hi, missing)[24], false);
+});
+
+test('adx measures trend strength and stays within 0-100', () => {
+  const highs = up.map((c) => c + 1);
+  const lows = up.map((c) => c - 1);
+  const a = adx(highs, lows, up);
+  // bar 0 has no previous close: no true range, no value
+  assert.equal(a[0], null);
+  assert.ok(a.every((v) => v === null || (v >= 0 && v <= 100)));
+  // steady uptrend: +DM dominates, ADX converges toward 100 (strong trend)
+  assert.ok(a.at(-1) > 90);
+  // flat prices: no range and no directional movement -> ADX 0
+  const flat = Array.from({ length: 40 }, () => 100);
+  assert.deepEqual(adx(flat, flat, flat), [null, ...Array(39).fill(0)]);
+});
+
+test('upStreaks counts consecutive up closes', () => {
+  assert.deepEqual(upStreaks([100, 101, 102, 101, 103]), [0, 1, 2, 0, 1]);
+  // a flat day is not up: it breaks the streak
+  assert.deepEqual(upStreaks([100, 100, 101]), [0, 0, 1]);
+});
+
+test('hhHl flags rising swing structure over two 20-bar windows', () => {
+  const n = 20;
+  const highs = Array.from({ length: 60 }, (_, i) => i + 1);
+  const lows = Array.from({ length: 60 }, (_, i) => i);
+  const s = hhHl(highs, lows, n);
+  // warm-up: no prior window to compare against yet
+  assert.ok(s.slice(0, 2 * n - 1).every((v) => !v));
+  // steady uptrend: every window sits above the prior one
+  assert.ok(s.slice(2 * n - 1).every(Boolean));
+  // flat range: neither highs nor lows rise
+  const flatH = Array.from({ length: 60 }, () => 10);
+  const flatL = Array.from({ length: 60 }, () => 9);
+  assert.ok(hhHl(flatH, flatL, n).every((v) => !v));
+});
+
+test('backtest measures forward returns and direction wins', () => {
+  const closes = [100, 90, 80, 85, 95];
+  // signal at bar 1 -> close[3]=85: return 85/90-1, price fell so no win
+  const bt = backtest(closes, [0, 1, 0, 0, 0], 1, 2);
+  assert.equal(bt.count, 1);
+  assert.ok(Math.abs(bt.avg - (85 / 90 - 1)) < 1e-9);
+  assert.equal(bt.wins, 0);
+  // a signal on the last usable bar is excluded (no forward data)
+  assert.equal(backtest(closes, [0, 0, 0, 0, 1], 1, 2).count, 0);
+  // overvalued win = price fell after the signal
+  const down = [100, 90, 80, 70, 60];
+  assert.equal(backtest(down, [-1, 0, 0, 0, 0], -1, 2).wins, 1);
+});
