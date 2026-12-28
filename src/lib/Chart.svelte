@@ -366,11 +366,30 @@
   }
 
   let bars = $derived(src.map((c) => ({ ...c, up: c.c >= c.o })));
-  // Kagi draws as one continuous zigzag, not separate columns: each bar
-  // contributes a horizontal run at the previous bar's extreme (e), then a
-  // vertical to its own extreme, so phases read as connected 90-degree turns.
+  // Kagi draws each 2-week sequence as a step that follows the candle data:
+  // a horizontal tick at the open, a vertical bar up to the high (rising
+  // sequences) or down to the low (falling ones) and back to the close, then a
+  // horizontal run at the close leading into the next sequence.
   let kagiSegs = $derived(
-    barType === 'kagi' ? vis.filter((i) => i > 0).map((i) => ({ i, p: bars[i - 1].e, up: bars[i].e >= bars[i - 1].e })) : []
+    barType === 'kagi'
+      ? vis.flatMap((i) => {
+          const b = bars[i];
+          const up = b.c >= b.o;
+          const ext = up ? b.h : b.l;
+          const lo = Math.min(b.o, b.c, ext);
+          const hi = Math.max(b.o, b.c, ext);
+          const col = up ? UP : DOWN;
+          const half = step / 2;
+          const segs = [
+            { x1: x(i) - half, y1: yP(b.o), x2: x(i), y2: yP(b.o), stroke: col },
+            { x1: x(i), y1: yP(lo), x2: x(i), y2: yP(hi), stroke: col },
+            { x1: x(i), y1: yP(b.c), x2: x(i) + half, y2: yP(b.c), stroke: col },
+          ];
+          // connector to the next sequence: vertical at the slot boundary, close -> next open
+          if (i + 1 < n) segs.push({ x1: x(i) + half, y1: yP(b.c), x2: x(i) + half, y2: yP(bars[i + 1].o), stroke: col });
+          return segs;
+        })
+      : []
   );
   let kagiW = $derived(Math.max(2, bw));
   let dates = $derived(src.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
@@ -491,9 +510,8 @@
       <rect x={x(hover.i) - step / 2} y="0" width={step} height={H_PRICE} fill="#9aa4b5" opacity="0.1" />
     {/if}
     {#if barType === 'kagi'}
-      {#each kagiSegs as { i, p, up }}
-        <line x1={x(i - 1)} y1={yP(p)} x2={x(i)} y2={yP(p)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
-        <line x1={x(i)} y1={yP(p)} x2={x(i)} y2={yP(bars[i].e)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
+      {#each kagiSegs as s}
+        <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={s.stroke} stroke-width={kagiW} />
       {/each}
     {:else}
       {#each visBars as { i, c }}
