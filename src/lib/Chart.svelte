@@ -494,11 +494,12 @@
         <rect x="1" y="10.5" width="4.5" height="3.5" /><rect x="6" y="6" width="4.5" height="3.5" /><rect x="11" y="1.5" width="4" height="3.5" />
       </svg>
     </button>
-    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi · 2-week sequences" aria-label="Kagi" onclick={() => setBarType('kagi')}>
+    <!-- Kagi hidden for now: rendering and state stay, just no button to pick it. -->
+    <!-- <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi · 2-week sequences" aria-label="Kagi" onclick={() => setBarType('kagi')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M4 13 V4 H12 V13" stroke-linecap="butt" />
       </svg>
-    </button>
+    </button> -->
   </div>
   <svg viewBox="0 0 {W} {H_PRICE}">
     {#if hover}
