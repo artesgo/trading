@@ -366,32 +366,27 @@
   }
 
   let bars = $derived(src.map((c) => ({ ...c, up: c.c >= c.o })));
-  // Kagi draws each 2-week sequence as a step that follows the candle data:
-  // a horizontal tick at the open, a vertical bar up to the high (rising
-  // sequences) or down to the low (falling ones) and back to the close, then a
-  // horizontal run at the close leading into the next sequence.
+  // Kagi draws each 2-week sequence as one path — horizontal tick at the open,
+  // vertical to the extreme, back to the close, horizontal run into the next
+  // sequence. A single path lets the miter join fill the 90° corners, so the
+  // turns read as clean elbows with no seams.
   let kagiSegs = $derived(
     barType === 'kagi'
-      ? vis.flatMap((i) => {
+      ? vis.map((i) => {
           const b = bars[i];
           const up = b.c >= b.o;
-          const ext = up ? b.h : b.l;
-          const lo = Math.min(b.o, b.c, ext);
-          const hi = Math.max(b.o, b.c, ext);
           const col = up ? UP : DOWN;
+          const xi = x(i);
           const half = step / 2;
-          const segs = [
-            { x1: x(i) - half, y1: yP(b.o), x2: x(i), y2: yP(b.o), stroke: col },
-            { x1: x(i), y1: yP(lo), x2: x(i), y2: yP(hi), stroke: col },
-            { x1: x(i), y1: yP(b.c), x2: x(i) + half, y2: yP(b.c), stroke: col },
-          ];
+          let d = `M${xi - half} ${yP(b.o)} L${xi} ${yP(b.o)} L${xi} ${yP(up ? b.h : b.l)} L${xi} ${yP(b.c)} L${xi + half} ${yP(b.c)}`;
           // connector to the next sequence: vertical at the slot boundary, close -> next open
-          if (i + 1 < n) segs.push({ x1: x(i) + half, y1: yP(b.c), x2: x(i) + half, y2: yP(bars[i + 1].o), stroke: col });
-          return segs;
+          if (i + 1 < n) d += ` L${xi + half} ${yP(bars[i + 1].o)}`;
+          return { d, stroke: col };
         })
       : []
   );
-  let kagiW = $derived(Math.max(2, bw));
+  // Fixed width: narrow enough that vertical bars stay discrete with empty space between them.
+  const kagiW = 6;
   let dates = $derived(src.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
   // The bar the swipe handle sits on: the cut, or the latest bar when nothing is hidden.
   let cutLine = $derived(cut == null ? n - 1 : cut);
@@ -511,7 +506,7 @@
     {/if}
     {#if barType === 'kagi'}
       {#each kagiSegs as s}
-        <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={s.stroke} stroke-width={kagiW} />
+        <path d={s.d} fill="none" stroke={s.stroke} stroke-width={kagiW} />
       {/each}
     {:else}
       {#each visBars as { i, c }}
