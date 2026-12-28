@@ -366,6 +366,13 @@
   }
 
   let bars = $derived(src.map((c) => ({ ...c, up: c.c >= c.o })));
+  // Kagi draws as one continuous zigzag, not separate columns: each bar
+  // contributes a horizontal run at the previous bar's extreme, then a vertical
+  // to its own extreme, so phases read as connected 90-degree turns.
+  let kagiSegs = $derived(
+    barType === 'kagi' ? vis.filter((i) => i > 0).map((i) => ({ i, p: bars[i - 1].c, up: bars[i].c >= bars[i - 1].c })) : []
+  );
+  let kagiW = $derived(Math.max(2, bw));
   let dates = $derived(src.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
   // The bar the swipe handle sits on: the cut, or the latest bar when nothing is hidden.
   let cutLine = $derived(cut == null ? n - 1 : cut);
@@ -483,16 +490,23 @@
     {#if hover}
       <rect x={x(hover.i) - step / 2} y="0" width={step} height={H_PRICE} fill="#9aa4b5" opacity="0.1" />
     {/if}
-    {#each visBars as { i, c }}
-      <line x1={x(i)} y1={yP(c.h)} x2={x(i)} y2={yP(c.l)} stroke={c.up ? UP : DOWN} stroke-width="1" />
-      <rect
-        x={x(i) - bw / 2}
-        y={Math.min(yP(c.o), yP(c.c))}
-        width={bw}
-        height={Math.max(1, Math.abs(yP(c.o) - yP(c.c)))}
-        fill={c.up ? UP : DOWN}
-      />
-    {/each}
+    {#if barType === 'kagi'}
+      {#each kagiSegs as { i, p, up }}
+        <line x1={x(i - 1)} y1={yP(p)} x2={x(i)} y2={yP(p)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
+        <line x1={x(i)} y1={yP(p)} x2={x(i)} y2={yP(bars[i].c)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
+      {/each}
+    {:else}
+      {#each visBars as { i, c }}
+        <line x1={x(i)} y1={yP(c.h)} x2={x(i)} y2={yP(c.l)} stroke={c.up ? UP : DOWN} stroke-width="1" />
+        <rect
+          x={x(i) - bw / 2}
+          y={Math.min(yP(c.o), yP(c.c))}
+          width={bw}
+          height={Math.max(1, Math.abs(yP(c.o) - yP(c.c)))}
+          fill={c.up ? UP : DOWN}
+        />
+      {/each}
+    {/if}
     <polygon points={bandArea()} fill="rgba(120, 150, 200, 0.12)" />
     <polyline fill="none" stroke="#7d9ac8" stroke-width="1" points={line(bb.upper, yP)} />
     <polyline fill="none" stroke="#7d9ac8" stroke-width="1" points={line(bb.lower, yP)} />
