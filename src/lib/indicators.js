@@ -227,9 +227,11 @@ export function recentSignal(closes, times, since) {
   return null;
 }
 
-// Aggregate daily candles into weekly (ISO week, Monday start) or monthly
-// buckets: first open, max high, min low, last close. Candles must be sorted.
+// Aggregate daily candles into weekly (ISO week, Monday start), biweekly
+// (14-day windows anchored at the first candle) or monthly buckets: first
+// open, max high, min low, last close. Candles must be sorted.
 export function resample(candles, freq) {
+  const base = candles.length ? candles[0].t : 0;
   const key =
     freq === 'weekly'
       ? (t) => {
@@ -237,7 +239,9 @@ export function resample(candles, freq) {
           d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
           return d.toISOString().slice(0, 10);
         }
-      : (t) => new Date(t * 1000).toISOString().slice(0, 7);
+      : freq === 'biweekly'
+        ? (t) => Math.floor((t - base) / 1209600) // 14-day windows from the first candle
+        : (t) => new Date(t * 1000).toISOString().slice(0, 7);
   const out = [];
   let cur = null;
   candles.forEach((c, i) => {

@@ -93,7 +93,7 @@ test('prevOvervalued anchors each bar to the last overvalued signal before it', 
   assert.deepEqual(prevOvervalued([1, 0]), [-1, -1]);
 });
 
-test('resample aggregates daily candles into weekly and monthly bars', () => {
+test('resample aggregates daily candles into weekly, biweekly and monthly bars', () => {
   // Thu Jan 4 + Fri Jan 5 = one ISO week; Mon Jan 11 = the next week; all January
   const day = (d) => Date.UTC(2024, 0, d) / 1000;
   const candles = [
@@ -111,6 +111,13 @@ test('resample aggregates daily candles into weekly and monthly bars', () => {
   assert.equal(m.length, 1);
   assert.deepEqual({ o: m[0].o, h: m[0].h, l: m[0].l, c: m[0].c }, { o: 10, h: 14, l: 9, c: 13 });
   assert.equal(m[0].i, 2);
+  // biweekly: 14-day windows anchored at the first candle (Jan 4); Jan 11 is
+  // inside the first window, a candle on Jan 18 opens the second
+  const bw = resample([...candles, { t: day(18), o: 13, h: 15, l: 12, c: 14 }], 'biweekly');
+  assert.equal(bw.length, 2);
+  assert.deepEqual({ o: bw[0].o, h: bw[0].h, l: bw[0].l, c: bw[0].c }, { o: 10, h: 14, l: 9, c: 13 });
+  assert.equal(bw[1].t, day(18));
+  assert.deepEqual(bw.map((b) => b.i), [2, 3]);
 });
 
 test('maCrosses flags golden and dead crossovers', () => {

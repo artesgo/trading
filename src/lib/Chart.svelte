@@ -9,14 +9,20 @@
   // swipe bar left hides everything after that date, as if it did not exist
   // yet; swipe right (or click the bar) brings it back.
   let cut = $state(null);
-  let shown = $derived(cut == null ? candles : candles.slice(0, cut + 1));
+  // Kagi indexes 2-week sequences, not daily candles: the cut lands on a
+  // bucket, so the slice hides whole sequences up to that bucket's last candle.
+  let bucketEnds = $derived(resample(candles, 'biweekly').map((b) => b.i));
+  let shown = $derived(
+    cut == null ? candles : candles.slice(0, (barType === 'kagi' ? bucketEnds[Math.min(cut, bucketEnds.length - 1)] : cut) + 1)
+  );
 
-  // Bar type: standard candles, Heikin Ashi smoothing, Renko bricks, or Kagi.
+  // Bar type: standard candles, Heikin Ashi smoothing, Renko bricks, or Kagi
+  // built from 2-week sequences — each kagi bar spans one fortnight.
   // Renko's box is a fixed 1% of the mean close.
   // shortcut: fixed-percent box, not volatility-adaptive; ATR sizing if bricks misfit.
   let barType = $state('candles');
   let src = $derived(
-    barType === 'heikin' ? heikinAshi(shown) : barType === 'renko' ? renko(shown) : barType === 'kagi' ? kagi(shown) : shown
+    barType === 'heikin' ? heikinAshi(shown) : barType === 'renko' ? renko(shown) : barType === 'kagi' ? kagi(resample(shown, 'biweekly')) : shown
   );
 
   const W = 1000;
@@ -403,6 +409,14 @@
   // Hover: index the bar under the cursor, park the tooltip near the pointer.
   let hover = $state(null);
 
+  // Top-left readout: O/H/L/C and total change (close − open) for the hovered
+  // bar, or the current bar (the cut, or the last one) when not hovering.
+  let readout = $derived(n ? bars[hover ? hover.i : cutLine] ?? null : null);
+  let readoutD = $derived(readout ? readout.c - readout.o : null);
+  let readoutChg = $derived(
+    readoutD == null ? '' : `${readoutD >= 0 ? '+' : ''}${readoutD.toFixed(2)} (${readout.o ? ((readoutD / readout.o) * 100).toFixed(2) : 'n/a'}%)`
+  );
+
   function onMove(e) {
     if (!n || drag) return;
     const svg = e.currentTarget.ownerSVGElement;
@@ -432,6 +446,15 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="chart">
+  {#if readout}
+    <div class="ohlc">
+      <span>O {readout.o.toFixed(2)}</span>
+      <span>H {readout.h.toFixed(2)}</span>
+      <span>L {readout.l.toFixed(2)}</span>
+      <span>C {readout.c.toFixed(2)}</span>
+      <span style="color: {readoutD >= 0 ? UP : DOWN}">{readoutChg}</span>
+    </div>
+  {/if}
   <div class="bargrp" role="group" aria-label="Bar type">
     <button class={`bt${barType === 'candles' ? ' on' : ''}`} title="Candles" aria-label="Candles" onclick={() => setBarType('candles')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -450,7 +473,7 @@
         <rect x="1" y="10.5" width="4.5" height="3.5" /><rect x="6" y="6" width="4.5" height="3.5" /><rect x="11" y="1.5" width="4" height="3.5" />
       </svg>
     </button>
-    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi" aria-label="Kagi" onclick={() => setBarType('kagi')}>
+    <button class={`bt${barType === 'kagi' ? ' on' : ''}`} title="Kagi · 2-week sequences" aria-label="Kagi" onclick={() => setBarType('kagi')}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M4 13 V4 H12 V13" stroke-linecap="butt" />
       </svg>
@@ -742,6 +765,15 @@
   }
   .bargrp button svg .fill {
     fill: currentColor;
+  }
+  /* top-left O/H/L/C readout with total change, above the bar-type buttons */
+  .ohlc {
+    display: flex;
+    gap: 10px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: #ddd;
+    margin: 0 2px 6px;
   }
   .chart svg {
     width: 100%;
