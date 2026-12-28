@@ -367,10 +367,10 @@
 
   let bars = $derived(src.map((c) => ({ ...c, up: c.c >= c.o })));
   // Kagi draws as one continuous zigzag, not separate columns: each bar
-  // contributes a horizontal run at the previous bar's extreme, then a vertical
-  // to its own extreme, so phases read as connected 90-degree turns.
+  // contributes a horizontal run at the previous bar's extreme (e), then a
+  // vertical to its own extreme, so phases read as connected 90-degree turns.
   let kagiSegs = $derived(
-    barType === 'kagi' ? vis.filter((i) => i > 0).map((i) => ({ i, p: bars[i - 1].c, up: bars[i].c >= bars[i - 1].c })) : []
+    barType === 'kagi' ? vis.filter((i) => i > 0).map((i) => ({ i, p: bars[i - 1].e, up: bars[i].e >= bars[i - 1].e })) : []
   );
   let kagiW = $derived(Math.max(2, bw));
   let dates = $derived(src.map((c) => new Date(c.t * 1000).toISOString().slice(0, 10)));
@@ -493,7 +493,7 @@
     {#if barType === 'kagi'}
       {#each kagiSegs as { i, p, up }}
         <line x1={x(i - 1)} y1={yP(p)} x2={x(i)} y2={yP(p)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
-        <line x1={x(i)} y1={yP(p)} x2={x(i)} y2={yP(bars[i].c)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
+        <line x1={x(i)} y1={yP(p)} x2={x(i)} y2={yP(bars[i].e)} stroke={up ? UP : DOWN} stroke-width={kagiW} />
       {/each}
     {:else}
       {#each visBars as { i, c }}

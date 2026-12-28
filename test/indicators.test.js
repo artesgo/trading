@@ -259,19 +259,35 @@ test('renko bricks span a fixed box and skip noise', () => {
 
 test('kagi segments reverse only past the previous extreme', () => {
   const day = (d) => d * 86400;
-  const candles = [100, 95, 105, 90, 110].map((c, i) => ({ t: day(i + 1), o: c, h: c, l: c, c }));
+  const closes = [100, 95, 105, 90, 110];
+  // distinct o/h/l/c per candle so the bar's true source values are checkable
+  const candles = closes.map((c, i) => ({ t: day(i + 1), o: c - 1, h: c + 2, l: c - 2, c }));
   const bars = kagi(candles);
   // one bar per source candle: flat start, yin 100->95, yang 95->105,
   // yin 105->90, then the in-progress yang 90->110
   assert.equal(bars.length, candles.length);
-  assert.deepEqual(bars.map((b) => [b.o, b.c]), [[100, 100], [100, 95], [95, 105], [105, 90], [90, 110]]);
+  // o/h/l/c carry the source candle's true values — the readout matches the
+  // underlying stock, not the kagi segment
+  bars.forEach((b, i) => {
+    assert.equal(b.o, candles[i].o);
+    assert.equal(b.h, candles[i].h);
+    assert.equal(b.l, candles[i].l);
+    assert.equal(b.c, candles[i].c);
+  });
+  // e is the segment extreme the zigzag turns at
+  assert.deepEqual(bars.map((b) => b.e), closes);
   // every bar sits at its source candle's time, so the time axis stays true
   assert.deepEqual(bars.map((b) => b.t), candles.map((c) => c.t));
-  // a reversal within one bar of noise never happens: flat closes give flat bars
+  // a reversal within one bar of noise never happens: flat closes give flat extremes
   const flat = [100, 100, 100].map((c, i) => ({ t: day(i), o: c, h: c, l: c, c }));
   const flatBars = kagi(flat);
   assert.equal(flatBars.length, 3);
-  assert.deepEqual(flatBars.map((b) => [b.o, b.c]), [[100, 100], [100, 100], [100, 100]]);
+  assert.deepEqual(flatBars.map((b) => b.e), [100, 100, 100]);
+  // a quiet close inside the phase keeps the old extreme: e stays at 95 while c is 97
+  const quiet = [100, 95, 97].map((c, i) => ({ t: day(i), o: c, h: c, l: c, c }));
+  const quietBars = kagi(quiet);
+  assert.equal(quietBars[2].e, 95);
+  assert.equal(quietBars[2].c, 97);
   assert.deepEqual(kagi([]), []);
 });
 

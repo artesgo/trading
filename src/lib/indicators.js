@@ -305,15 +305,15 @@ export function renko(candles, pct = 0.01) {
 // Kagi: close-based lines. A down phase extends while closes make new lows and
 // reverses up once a close clears the previous yang high; mirrored for up
 // phases. One bar per source candle keeps the time axis true to the candles:
-// each bar spans the current segment's open to its running extreme, so every
-// unit of time carries a segment and slow phases read wide, quick ones narrow.
+// o/h/l/c are the source candle's true values (so the readout matches the
+// underlying stock), while `e` is the segment's running extreme — the price
+// the zigzag line turns at, which is kagi's own price, not the candle's close.
 export function kagi(candles) {
   const out = [];
   if (!candles.length) return out;
   let dir = -1; // current phase: -1 down (yin), +1 up (yang)
   let high = candles[0].c; // yang reference high
   let low = candles[0].c; // yin reference low
-  let open = candles[0].c; // start of the current segment
   let ext = candles[0].c; // current extreme of the segment
   for (const c of candles) {
     const p = c.c;
@@ -323,7 +323,6 @@ export function kagi(candles) {
         low = p;
       } else if (p > high) {
         dir = 1;
-        open = ext; // new yang starts at the yin pivot
         ext = p;
         high = p;
       }
@@ -333,12 +332,11 @@ export function kagi(candles) {
         high = p;
       } else if (p < low) {
         dir = -1;
-        open = ext; // new yin starts at the yang pivot
         ext = p;
         low = p;
       }
     }
-    out.push({ t: c.t, v: c.v ?? 0, o: open, c: ext, h: Math.max(open, ext), l: Math.min(open, ext) });
+    out.push({ t: c.t, v: c.v ?? 0, o: c.o, h: c.h, l: c.l, c: c.c, e: ext });
   }
   return out;
 }
