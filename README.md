@@ -4,27 +4,10 @@ Personal local value-trading tool: screener with value scores (0–100) plus
 candlestick charts with SMA50/200, RSI and MACD. Yahoo Finance is the data
 source; everything runs locally in one self-contained desktop app (Tauri).
 
-## Dev
+<img width="1919" height="1079" alt="image" src="https://github.com/user-attachments/assets/4a22617e-2168-4020-a13d-cbd7b0cbde97" />
+Click to add an Anchor (Yellow dotted vertical), hover other verticals to see change from anchor.
 
-```sh
-npm install
-npm run tauri dev
-```
+<img width="1919" height="1079" alt="image" src="https://github.com/user-attachments/assets/966d2e5d-26cc-47c2-96fb-e2f270aa34b9" />
+Drag purple bar (right-hand side) to hide dates to the right of it.
 
-## Test
-
-```sh
-cd src-tauri && cargo test   # value_score rules (Python port)
-npm test                     # frontend indicators
-```
-
-## Build
-
-```sh
-npm run tauri build
-```
-
-## Layout
-
-- `src/` — Svelte frontend; talks to the backend via Tauri `invoke`
-- `src-tauri/src/server.rs` — Yahoo client, value_score, Tauri commands
+Data you edit stays local. Import / Export as required to move data between devices.
